@@ -1,4 +1,4 @@
-namespace Komissar.Core.Attributes;
+namespace Komissar.Attributes;
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class RunsAfterAttribute(Type systemType) : Attribute

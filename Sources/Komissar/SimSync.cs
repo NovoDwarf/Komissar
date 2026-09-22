@@ -1,17 +1,18 @@
 using Komissar.Diagnostics.Interfaces;
+using Komissar.Runtime;
 using Komissar.Systems;
 using Komissar.Systems.Interfaces;
 using Komissar.Utilities;
 
-namespace Komissar.Runtime;
+namespace Komissar;
 
 public sealed class SimSync<TState> : SimBase<TState>
 {
     public SimSync(
         TState state,
         SimOptions options,
-        SystemPlanner<TState> planner,
-        IEnumerable<ISimulationSystem<TState>> systems,
+        SimPlanner<TState> planner,
+        IEnumerable<ISimSystem<TState>> systems,
         TimeProvider? timeProvider = null,
         SimClock? clock = null,
         TimeScale? timeScale = null,
@@ -55,7 +56,9 @@ public sealed class SimSync<TState> : SimBase<TState>
     {
         ThrowIfDisposed();
 
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(delta, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(
+            delta,
+            TimeSpan.Zero);
 
         EnsureCanExecuteStep();
         ExecuteStep(delta);
@@ -64,13 +67,18 @@ public sealed class SimSync<TState> : SimBase<TState>
     public override void Update(TimeSpan realDelta)
     {
         ThrowIfDisposed();
-        
+
         if (!IsRunning())
             return;
 
-        var simulationDelta = TimeScale.Convert(realDelta);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(realDelta, TimeSpan.Zero);
 
-        ExecuteStep(simulationDelta);
+        var delta = TimeScale.Convert(realDelta);
+
+        if (delta <= TimeSpan.Zero)
+            return;
+
+        ExecuteStep(delta);
     }
 
     public override void Dispose()
@@ -79,23 +87,5 @@ public sealed class SimSync<TState> : SimBase<TState>
             return;
 
         StopCore();
-    }
-
-    private void ExecuteStep(TimeSpan delta)
-    {
-        var nextTick = Tick + 1;
-
-        var timestamp = TimeProvider.GetUtcNow();
-        var startedAt = TimeProvider.GetTimestamp();
-
-        var executionContext = new SimExecContext(nextTick, delta, timestamp);
-
-        Executor.Execute(ExecutionPlan, executionContext);
-
-        CommitTick(nextTick, delta);
-
-        var metrics = CreateTickMetrics(nextTick, delta, startedAt);
-
-        NotifyTickCompleted(metrics);
     }
 }

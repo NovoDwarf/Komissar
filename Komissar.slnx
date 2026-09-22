@@ -1,5 +1,7 @@
 <Solution>
-  <Folder Name="/Examples/" />
+  <Folder Name="/Examples/">
+    <Project Path="Examples/Komissar.Console/Komissar.Console.csproj" />
+  </Folder>
   <Folder Name="/Sources/">
     <Project Path="Sources/Komissar/Komissar.csproj" />
   </Folder>

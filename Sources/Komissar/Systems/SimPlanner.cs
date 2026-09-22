@@ -1,20 +1,22 @@
-using Komissar.Core.Attributes;
-using Komissar.Core.Enums;
+using Komissar.Attributes;
+using Komissar.Enums;
 using Komissar.Systems.Interfaces;
 using Komissar.Utilities;
 
 namespace Komissar.Systems;
 
-public sealed class SystemPlanner<TState>
+public sealed class SimPlanner<TState>
 {
     private readonly TopoSorter _sorter;
 
-    public SystemPlanner(TopoSorter sorter)
+    public SimPlanner(TopoSorter sorter)
     {
+        ArgumentNullException.ThrowIfNull(sorter);
+
         _sorter = sorter;
     }
 
-    public ExecutionPlan<TState> Build(IEnumerable<ISimulationSystem<TState>> systems)
+    public ExecutionPlan<TState> Build(IEnumerable<ISimSystem<TState>> systems)
     {
         ArgumentNullException.ThrowIfNull(systems);
 
@@ -30,12 +32,18 @@ public sealed class SystemPlanner<TState>
         ValidateGraph(graph);
 
         var levels = _sorter.Sort(graph);
-        var waves = BuildExecutionWaves(systemList, levels);
+
+        return BuildExecutionPlan(systemList, levels);
+    }
+
+    private static ExecutionPlan<TState> BuildExecutionPlan(IReadOnlyList<ISimSystem<TState>> systems, IReadOnlyList<IReadOnlyList<Type>> levels)
+    {
+        var waves = BuildExecutionWaves(systems, levels);
 
         return new ExecutionPlan<TState>(waves);
     }
-
-    private static void ValidateSystems(IReadOnlyList<ISimulationSystem<TState>> systems)
+    
+    private static void ValidateSystems(IReadOnlyList<ISimSystem<TState>> systems)
     {
         var duplicates = systems
             .GroupBy(system => system.GetType())
@@ -51,8 +59,7 @@ public sealed class SystemPlanner<TState>
         throw new InvalidOperationException($"Duplicate simulation systems detected: {names}.");
     }
 
-    private static SystemDependencyGraph BuildDependencyGraph(
-        IReadOnlyList<ISimulationSystem<TState>> systems)
+    private static SystemDependencyGraph BuildDependencyGraph(IReadOnlyList<ISimSystem<TState>> systems)
     {
         var graph = new SystemDependencyGraph();
 
@@ -110,7 +117,7 @@ public sealed class SystemPlanner<TState>
     }
 
     private static IReadOnlyList<ExecutionWave<TState>> BuildExecutionWaves(
-        IReadOnlyList<ISimulationSystem<TState>> systems,
+        IReadOnlyList<ISimSystem<TState>> systems,
         IReadOnlyList<IReadOnlyList<Type>> levels)
     {
         var systemsByType = systems.ToDictionary(
@@ -136,16 +143,16 @@ public sealed class SystemPlanner<TState>
         return waves.AsReadOnly();
     }
 
-    private static SimExecMode DetermineExecutionMode(IReadOnlyList<ISimulationSystem<TState>> systems)
+    private static SimExecutionMode DetermineExecutionMode(IReadOnlyList<ISimSystem<TState>> systems)
     {
         if (systems.Count <= 1)
-            return SimExecMode.Sequential;
+            return SimExecutionMode.Sequential;
 
-        var hasSequential = systems.Any(system => system.ExecutionMode == SimExecMode.Sequential);
+        var hasSequential = systems.Any(system => system.ExecutionMode == SimExecutionMode.Sequential);
 
         if (hasSequential)
-            return SimExecMode.Sequential;
+            return SimExecutionMode.Sequential;
 
-        return SimExecMode.Parallel;
+        return SimExecutionMode.Parallel;
     }
 }

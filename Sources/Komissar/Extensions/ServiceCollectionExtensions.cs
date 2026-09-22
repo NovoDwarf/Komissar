@@ -3,7 +3,6 @@ using Komissar.Diagnostics.Interfaces;
 using Komissar.Runtime;
 using Komissar.Runtime.Interfaces;
 using Komissar.Systems;
-using Komissar.Systems.Interfaces;
 using Komissar.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -26,7 +25,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<SimClock>();
         
         services.TryAddSingleton<SimExecutor<TState>>();
-        services.TryAddSingleton<SystemPlanner<TState>>();
+        services.TryAddSingleton<SimPlanner<TState>>();
         services.TryAddSingleton<TopoSorter>();
 
         services.TryAddSingleton<ISim<TState>, SimSync<TState>>();

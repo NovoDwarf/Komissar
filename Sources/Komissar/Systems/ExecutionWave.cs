@@ -1,4 +1,4 @@
-using Komissar.Core.Enums;
+using Komissar.Enums;
 using Komissar.Systems.Interfaces;
 
 namespace Komissar.Systems;
@@ -7,8 +7,8 @@ public class ExecutionWave<TState>
 {
 	public ExecutionWave(
 		int index,
-		IReadOnlyList<ISimulationSystem<TState>> systems,
-		SimExecMode executionMode)
+		IReadOnlyList<ISimSystem<TState>> systems,
+		SimExecutionMode executionMode)
 	{
 		Index = index;
 		Systems = systems;
@@ -16,6 +16,6 @@ public class ExecutionWave<TState>
 	}
 	
 	public int Index { get; }
-	public IReadOnlyList<ISimulationSystem<TState>> Systems { get; }
-	public SimExecMode ExecutionMode { get; }
+	public IReadOnlyList<ISimSystem<TState>> Systems { get; }
+	public SimExecutionMode ExecutionMode { get; }
 }

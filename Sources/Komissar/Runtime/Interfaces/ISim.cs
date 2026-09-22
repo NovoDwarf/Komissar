@@ -1,4 +1,4 @@
-using Komissar.Core.Enums;
+using Komissar.Enums;
 using Komissar.Utilities;
 
 namespace Komissar.Runtime.Interfaces;

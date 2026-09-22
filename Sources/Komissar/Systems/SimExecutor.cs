@@ -1,6 +1,6 @@
-using Komissar.Core.Enums;
 using Komissar.Diagnostics.Interfaces;
 using Komissar.Diagnostics.Metrics;
+using Komissar.Enums;
 using Komissar.Runtime;
 using Komissar.Systems.Interfaces;
 
@@ -9,248 +9,90 @@ namespace Komissar.Systems;
 public sealed class SimExecutor<TState>
 {
     private readonly TState _state;
-
+    
     private readonly SimClock _simClock;
     private readonly SimOptions _options;
     private readonly TimeProvider _timeProvider;
-
-    private readonly IReadOnlyList<ISimObserver<TState>> _observers;
 
     public SimExecutor(
         TState state,
         SimClock simClock,
         SimOptions options,
-        TimeProvider timeProvider,
-        IReadOnlyList<ISimObserver<TState>> observers)
+        TimeProvider timeProvider)
     {
-        ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(simClock);
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(timeProvider);
-        ArgumentNullException.ThrowIfNull(observers);
-
         _state = state;
         _simClock = simClock;
         _options = options;
         _timeProvider = timeProvider;
-        _observers = observers;
     }
 
-    public void Execute(
-        ExecutionPlan<TState> plan,
-        SimExecContext context)
+    public SimExecutionResult Execute(ExecutionPlan<TState> plan, SimExecutionContext context)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        for (var waveIndex = 0;
-             waveIndex < plan.Waves.Count;
-             waveIndex++)
-        {
-            ExecuteWave(
-                plan.Waves[waveIndex],
-                waveIndex,
-                context);
-        }
+        var metrics = new List<SystemMetrics>(plan.SystemCount);
+
+        for (var waveIndex = 0; waveIndex < plan.Waves.Count; waveIndex++) 
+            ExecuteWave(plan.Waves[waveIndex], waveIndex, context, metrics);
+
+        return new SimExecutionResult(metrics);
     }
-
-    public async ValueTask ExecuteAsync(
-        ExecutionPlan<TState> plan,
-        SimExecContext context,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-
-        for (var waveIndex = 0;
-             waveIndex < plan.Waves.Count;
-             waveIndex++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            await ExecuteWaveAsync(
-                    plan.Waves[waveIndex],
-                    waveIndex,
-                    context,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private void ExecuteWave(
-        ExecutionWave<TState> wave,
-        int waveIndex,
-        SimExecContext context)
+    
+    private void ExecuteWave(ExecutionWave<TState> wave, int waveIndex, SimExecutionContext context, List<SystemMetrics> metrics)
     {
         if (wave.Systems.Count == 0)
-        {
             return;
-        }
 
         if (ShouldExecuteSequentially(wave))
         {
-            ExecuteSequentially(
-                wave.Systems,
-                waveIndex,
-                context);
-
+            ExecuteSequentially(wave.Systems, waveIndex, context, metrics);
             return;
         }
 
-        ExecuteInParallel(
-            wave,
-            waveIndex,
-            context);
+        ExecuteInParallel(wave, waveIndex, context, metrics);
     }
-
-    private async ValueTask ExecuteWaveAsync(
-        ExecutionWave<TState> wave,
-        int waveIndex,
-        SimExecContext context,
-        CancellationToken cancellationToken)
-    {
-        if (wave.Systems.Count == 0)
-        {
-            return;
-        }
-
-        if (ShouldExecuteSequentially(wave))
-        {
-            await ExecuteSequentiallyAsync(
-                    wave.Systems,
-                    waveIndex,
-                    context,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            return;
-        }
-
-        await ExecuteInParallelAsync(
-                wave,
-                waveIndex,
-                context,
-                cancellationToken)
-            .ConfigureAwait(false);
-    }
-
+    
     private bool ShouldExecuteSequentially(
         ExecutionWave<TState> wave)
     {
-        return wave.ExecutionMode == SimExecMode.Sequential
+        return wave.ExecutionMode == SimExecutionMode.Sequential
             || _options.MaxDegreeOfParallelism == 1
             || wave.Systems.Count == 1;
     }
 
-    private void ExecuteSequentially(
-        IReadOnlyList<ISimulationSystem<TState>> systems,
-        int waveIndex,
-        SimExecContext context)
+    private void ExecuteSequentially(IReadOnlyList<ISimSystem<TState>> systems, int waveIndex, SimExecutionContext context, List<SystemMetrics> metrics)
     {
         foreach (var system in systems)
         {
-            var execution = ExecuteSystem(
-                system,
-                waveIndex,
-                context);
+            var execution = ExecuteSystem(system, waveIndex, context);
 
             execution.Commands.Apply(_state);
+            metrics.Add(execution.Metrics);
         }
     }
-
-    private async ValueTask ExecuteSequentiallyAsync(
-        IReadOnlyList<ISimulationSystem<TState>> systems,
-        int waveIndex,
-        SimExecContext context,
-        CancellationToken cancellationToken)
-    {
-        foreach (var system in systems)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var execution = await ExecuteSystemAsync(
-                    system,
-                    waveIndex,
-                    context,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            execution.Commands.Apply(_state);
-        }
-    }
-
-    private void ExecuteInParallel(
-        ExecutionWave<TState> wave,
-        int waveIndex,
-        SimExecContext context)
+    
+    private void ExecuteInParallel(ExecutionWave<TState> wave, int waveIndex, SimExecutionContext context, List<SystemMetrics> metrics)
     {
         var executions = new SystemExecution[wave.Systems.Count];
 
         var parallelOptions = new ParallelOptions
         {
-            MaxDegreeOfParallelism =
-                _options.MaxDegreeOfParallelism
+            MaxDegreeOfParallelism = _options.MaxDegreeOfParallelism
         };
 
-        Parallel.For(
-            0,
-            wave.Systems.Count,
-            parallelOptions,
-            index =>
-            {
-                executions[index] = ExecuteSystem(
-                    wave.Systems[index],
-                    waveIndex,
-                    context);
-            });
+        Parallel.For(0, wave.Systems.Count, parallelOptions, index => { executions[index] = ExecuteSystem(wave.Systems[index], waveIndex, context); });
 
-        ApplyCommands(executions);
-    }
-
-    private async ValueTask ExecuteInParallelAsync(
-        ExecutionWave<TState> wave,
-        int waveIndex,
-        SimExecContext context,
-        CancellationToken cancellationToken)
-    {
-        var executions = new SystemExecution[wave.Systems.Count];
-
-        var parallelOptions = new ParallelOptions
-        {
-            MaxDegreeOfParallelism =
-                _options.MaxDegreeOfParallelism,
-
-            CancellationToken = cancellationToken
-        };
-
-        await Parallel.ForEachAsync(
-                Enumerable.Range(0, wave.Systems.Count),
-                parallelOptions,
-                async (index, token) =>
-                {
-                    executions[index] = await ExecuteSystemAsync(
-                            wave.Systems[index],
-                            waveIndex,
-                            context,
-                            token)
-                        .ConfigureAwait(false);
-                })
-            .ConfigureAwait(false);
-
-        ApplyCommands(executions);
-    }
-
-    private void ApplyCommands(
-        IReadOnlyList<SystemExecution> executions)
-    {
         foreach (var execution in executions)
         {
             execution.Commands.Apply(_state);
+            metrics.Add(execution.Metrics);
         }
     }
-
+    
     private SystemExecution ExecuteSystem(
-        ISimulationSystem<TState> system,
+        ISimSystem<TState> system,
         int waveIndex,
-        SimExecContext context)
+        SimExecutionContext context)
     {
         ArgumentNullException.ThrowIfNull(system);
 
@@ -264,65 +106,23 @@ public sealed class SimExecutor<TState>
 
         system.Execute(simulationContext);
 
-        var metrics = CreateSystemMetrics(
-            system,
-            context,
-            waveIndex,
-            startedAt);
-
-        NotifySystemCompleted(metrics);
-
-        return new SystemExecution(commands);
-    }
-
-    private async ValueTask<SystemExecution> ExecuteSystemAsync(
-        ISimulationSystem<TState> system,
-        int waveIndex,
-        SimExecContext context,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(system);
-
-        var commands = new CommandBuffer<TState>();
-
-        var simulationContext = CreateSimulationContext(
-            context,
-            commands);
-
-        var startedAt = _timeProvider.GetTimestamp();
-
-        await system.ExecuteAsync(
-                simulationContext,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        var metrics = CreateSystemMetrics(
-            system,
-            context,
-            waveIndex,
-            startedAt);
-
-        NotifySystemCompleted(metrics);
-
-        return new SystemExecution(commands);
-    }
-
-    private SimContext<TState> CreateSimulationContext(
-        SimExecContext context,
-        CommandBuffer<TState> commands)
-    {
-        return new SimContext<TState>(
-            _state,
+        var metrics = new SystemMetrics(
+            system.GetType().Name,
             context.Tick,
-            _simClock,
-            context.Delta,
-            context.Timestamp,
-            commands);
+            _timeProvider.GetElapsedTime(startedAt),
+            waveIndex);
+
+        return new SystemExecution(commands, metrics);
+    }
+    
+    private SimContext<TState> CreateSimulationContext(SimExecutionContext context, CommandBuffer<TState> commands)
+    {
+        return new SimContext<TState>(_state, new SimTime(context.Tick, context.Delta, context.Timestamp), commands);
     }
 
     private SystemMetrics CreateSystemMetrics(
-        ISimulationSystem<TState> system,
-        SimExecContext context,
+        ISimSystem<TState> system,
+        SimExecutionContext context,
         int waveIndex,
         long startedAt)
     {
@@ -332,16 +132,22 @@ public sealed class SimExecutor<TState>
             _timeProvider.GetElapsedTime(startedAt),
             waveIndex);
     }
+    
+    private sealed record SystemExecution(CommandBuffer<TState> Commands, SystemMetrics Metrics);
+    
+}
 
-    private void NotifySystemCompleted(
-        SystemMetrics metrics)
+public sealed class SimExecutionResult
+{
+    public SimExecutionResult(IReadOnlyList<SystemMetrics> systems)
     {
-        foreach (var observer in _observers)
-        {
-            observer.OnSystemCompleted(metrics);
-        }
+        Systems = systems;
     }
 
-    private sealed record SystemExecution(
-        CommandBuffer<TState> Commands);
+    public IReadOnlyList<SystemMetrics> Systems { get; }
+}
+
+public interface ICommandWriter<TState>
+{
+    public void Add<TCommand>(TCommand command);
 }

@@ -1,4 +1,4 @@
-namespace Komissar.Core.Enums;
+namespace Komissar.Enums;
 
 public enum SimMode
 {

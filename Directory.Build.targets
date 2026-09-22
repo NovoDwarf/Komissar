@@ -7,7 +7,7 @@
 
     <Target Name="PublishLocalNuget"
             AfterTargets="Pack"
-            Condition="'$(IsPackable)' == 'true' and '$(Configuration)' == 'Debug' and '$(TargetFramework)' == 'net11.0'">
+            Condition="'$(IsPackable)' == 'true' and '$(Configuration)' == 'Debug'">
 
         <PropertyGroup>
             <CurrentPackageRepository>
@@ -17,31 +17,31 @@
 
         <Message
                 Text="Publishing $(PackageId) $(PackageVersion) to local NuGet repository..."
-                Importance="High" />
-        
-        <MakeDir Directories="$(CurrentPackageRepository)" />
+                Importance="High"/>
+
+        <MakeDir Directories="$(CurrentPackageRepository)"/>
 
         <ItemGroup>
             <LocalPackages
                     Include="$(PackageOutputPath)$(PackageId).$(PackageVersion).nupkg"
-                    Condition="Exists('$(PackageOutputPath)$(PackageId).$(PackageVersion).nupkg')" />
+                    Condition="Exists('$(PackageOutputPath)$(PackageId).$(PackageVersion).nupkg')"/>
 
             <LocalSymbols
                     Include="$(PackageOutputPath)$(PackageId).$(PackageVersion).snupkg"
-                    Condition="Exists('$(PackageOutputPath)$(PackageId).$(PackageVersion).snupkg')" />
+                    Condition="Exists('$(PackageOutputPath)$(PackageId).$(PackageVersion).snupkg')"/>
         </ItemGroup>
 
         <Copy
                 SourceFiles="@(LocalPackages)"
                 DestinationFolder="$(CurrentPackageRepository)"
                 SkipUnchangedFiles="false"
-                Condition="'@(LocalPackages)' != ''" />
+                Condition="'@(LocalPackages)' != ''"/>
 
         <Copy
                 SourceFiles="@(LocalSymbols)"
                 DestinationFolder="$(CurrentPackageRepository)"
                 SkipUnchangedFiles="false"
-                Condition="'@(LocalSymbols)' != ''" />
+                Condition="'@(LocalSymbols)' != ''"/>
 
     </Target>
 
